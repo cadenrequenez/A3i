@@ -40,7 +40,7 @@ def get_current_user(
         raise credentials_exception from exc
 
     user = db.query(models.User).filter(models.User.username == username).first()
-    if user is None:
+    if user is None or not user.is_active:
         raise credentials_exception
     return user
 

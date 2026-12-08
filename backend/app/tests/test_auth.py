@@ -62,3 +62,26 @@ def test_expired_session_rejected(client, db_session):
     create_user(db_session, "owner", "secret", "admin")
     token = jwt.encode({"sub": "owner", "role": "admin", "exp": datetime.now(timezone.utc) - timedelta(seconds=1)}, settings.jwt_secret, algorithm=settings.jwt_algorithm)
     assert client.get("/api/v1/mds/", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+
+def test_disabled_account_cannot_sign_in_or_use_existing_token(client, db_session):
+    from app.tests.utils import get_auth_headers
+
+    active = create_user(db_session, "active-user", "active-test-password", "admin")
+    disabled = create_user(db_session, "disabled-user", "disabled-test-password", "admin")
+    previous_session = get_auth_headers(client, disabled.username, "disabled-test-password")
+    assert client.get("/api/v1/auth/me", headers=previous_session).status_code == 200
+
+    disabled.is_active = False
+    db_session.commit()
+
+    login = client.post(
+        "/api/v1/auth/login",
+        data={"username": disabled.username, "password": "disabled-test-password"},
+    )
+    assert login.status_code == 401
+    assert client.get("/api/v1/auth/me", headers=previous_session).status_code == 401
+    assert client.get("/api/v1/schedules/", headers=previous_session).status_code == 401
+    active_session = get_auth_headers(client, active.username, "active-test-password")
+    assert client.get("/api/v1/auth/me", headers=active_session).status_code == 200
