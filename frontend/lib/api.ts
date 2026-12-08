@@ -62,15 +62,24 @@ export async function fetchCrnas(token?: string): Promise<StaffMember[]> {
   return response.json();
 }
 
-export async function fetchFacilities(token?: string): Promise<Facility[]> {
-  const response = await fetchApi(`/api/v1/facilities/`, {
+// Share overlapping reads for the same session and release each result as soon as it settles.
+const pendingFacilities = new Map<string | undefined, Promise<Facility[]>>();
+
+export function fetchFacilities(token?: string): Promise<Facility[]> {
+  const pending = pendingFacilities.get(token);
+  if (pending) return pending;
+
+  const request = fetchApi("/api/v1/facilities/", {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     cache: "no-store"
-  });
-  if (!response.ok) {
-    throw new Error("Failed to load facilities");
-  }
-  return response.json();
+  })
+    .then((response): Promise<Facility[]> => {
+      if (!response.ok) throw new Error("Failed to load facilities");
+      return response.json();
+    })
+    .finally(() => { pendingFacilities.delete(token); });
+  pendingFacilities.set(token, request);
+  return request;
 }
 
 export async function updateSchedule(

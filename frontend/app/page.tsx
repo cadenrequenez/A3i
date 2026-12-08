@@ -1,15 +1,23 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import FeedbackPanel from "../components/FeedbackPanel";
 import ScheduleWorkspace from "../components/ScheduleWorkspace";
-import WorkforceBoard from "../components/WorkforceBoard";
-import TeamRoster from "../components/TeamRoster";
-import SitesList from "../components/SitesList";
-import AnalyticsPanel from "../components/AnalyticsPanel";
 import { getToken, watchAccountSession } from "../lib/auth";
 import { API_BASE_URL } from "../lib/connection";
 import { fetchProfile, type AccountProfile } from "../lib/api";
+
+function SectionLoading() {
+  return <p className="px-5 py-5 text-sm text-slate-600" role="status">Loading workspace section…</p>;
+}
+
+const WorkforceBoard = dynamic(() => import("../components/WorkforceBoard"), { loading: SectionLoading });
+const TeamRoster = dynamic(() => import("../components/TeamRoster"), { loading: SectionLoading });
+const SitesList = dynamic(() => import("../components/SitesList"), { loading: SectionLoading });
+const AnalyticsPanel = dynamic(() => import("../components/AnalyticsPanel"), { loading: SectionLoading });
+const FeedbackPanel = dynamic(() => import("../components/FeedbackPanel"), { loading: SectionLoading });
+
 const TABS = ["Schedule", "Workforce", "Staff", "Sites", "Analytics", "Requests"] as const;
+type WorkspaceTab = (typeof TABS)[number];
 const icons = [
   "M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Z",
   "M3 6h18M3 12h18M3 18h18M8 3v18M16 3v18",
@@ -20,15 +28,27 @@ const icons = [
 ];
 export default function DashboardPage() {
   useEffect(() => watchAccountSession(), []);
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>("Schedule");
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("section") === "requests") setActiveTab("Requests");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab | null>(null);
+  const [visitedSchedule, setVisitedSchedule] = useState(false);
+  const [visitedWorkforce, setVisitedWorkforce] = useState(false);
+  const activateTab = useCallback((tab: WorkspaceTab) => {
+    if (tab === "Schedule") setVisitedSchedule(true);
+    if (tab === "Workforce") setVisitedWorkforce(true);
+    setActiveTab(tab);
   }, []);
-  const [profile, setProfile] = useState<AccountProfile | null>(null);
   useEffect(() => {
+    const section = new URLSearchParams(window.location.search).get("section");
+    activateTab(section === "requests" ? "Requests" : "Schedule");
+  }, [activateTab]);
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [profilePending, setProfilePending] = useState(true);
+  useEffect(() => {
+    let current = true;
     fetchProfile(getToken())
-      .then(setProfile)
-      .catch(() => {});
+      .then((result) => { if (current) setProfile(result); })
+      .catch(() => {})
+      .finally(() => { if (current) setProfilePending(false); });
+    return () => { current = false; };
   }, []);
   const [rosterVersion, setRosterVersion] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
@@ -39,18 +59,19 @@ export default function DashboardPage() {
     },
     [],
   );
-  async function chooseTab(tab: (typeof TABS)[number]) {
+  async function chooseTab(tab: WorkspaceTab) {
+    if (activeTab === tab) return;
     if (
       activeTab === "Workforce" &&
       workforceSave.current &&
       !(await workforceSave.current())
     )
       return;
-    setActiveTab(tab);
+    activateTab(tab);
   }
   async function signOut() {
     if (workforceSave.current && !(await workforceSave.current())) {
-      setActiveTab("Workforce");
+      activateTab("Workforce");
       return;
     }
     let token: string | undefined;
@@ -82,7 +103,7 @@ export default function DashboardPage() {
       </a>
       <aside className="workspace-sidebar">
         <a href="/" aria-label="A3i home" className="workspace-brand">
-          <img src="/logos/a3i-navy.png" alt="A3i" />
+          <img src="/logos/a3i-sidebar.webp" alt="A3i" width="256" height="158" />
         </a>
         <nav aria-label="Workspace sections">
           {TABS.map((tab, i) => (
@@ -140,22 +161,29 @@ export default function DashboardPage() {
             Your private workspace
           </span>
         </header>
-        <div hidden={activeTab !== "Schedule"}>
-          <ScheduleWorkspace
-            accountKey={profile?.username}
-            onOpenWorkforce={() => setActiveTab("Workforce")}
-          />
-        </div>
-        <div hidden={activeTab !== "Workforce"}>
-          <WorkforceBoard
-            accountKey={profile?.username}
-            onManageTeam={() => setActiveTab("Staff")}
-            rosterVersion={rosterVersion}
-            onSaveGuard={registerWorkforceSave}
-          />
-        </div>
+        {!activeTab && <SectionLoading />}
+        {visitedSchedule && (
+          <div hidden={activeTab !== "Schedule"}>
+            <ScheduleWorkspace
+              accountKey={profile?.username}
+              onOpenWorkforce={() => activateTab("Workforce")}
+            />
+          </div>
+        )}
+        {visitedWorkforce && (
+          <div hidden={activeTab !== "Workforce"}>
+            {profilePending ? <SectionLoading /> : (
+              <WorkforceBoard
+                accountKey={profile?.username}
+                onManageTeam={() => activateTab("Staff")}
+                rosterVersion={rosterVersion}
+                onSaveGuard={registerWorkforceSave}
+              />
+            )}
+          </div>
+        )}
         {activeTab === "Requests" && <FeedbackPanel />}
-        {activeTab !== "Schedule" && activeTab !== "Workforce" && activeTab !== "Requests" && (
+        {(activeTab === "Staff" || activeTab === "Sites" || activeTab === "Analytics") && (
           <div className="workspace-section">
             <p className="eyebrow">A3i workspace</p>
             <h1 className="section-title">

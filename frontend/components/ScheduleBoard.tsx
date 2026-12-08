@@ -85,45 +85,31 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
     return () => { cancelled = true; };
   }, [year, month, rioFacilityId, role]);
 
-  const loadSchedules = () => {
-    const token = getToken();
-    return fetchSchedules(token)
-      .then((data) => {
-        const rioOnly = data.filter((entry) => entry.facility === RIO_FACILITY);
-        const hydrated = rioOnly.map((entry) => {
-          const firstId = entry.callAssignments?.first_call_md_id ?? null;
-          const secondId = entry.callAssignments?.second_call_md_id ?? null;
-          return {
-            ...entry,
-            mdNames: entry.mdIds.map((id) => mdMap[id]).filter(Boolean),
-            callFirstName: firstId ? mdMap[firstId] || String(firstId) : entry.callAssignments?.first_call_guest_name || undefined,
-            callSecondName: secondId ? mdMap[secondId] || String(secondId) : entry.callAssignments?.second_call_guest_name || undefined
-          };
-        });
-        setSchedules(hydrated);
-
-      })
-      .catch((error) => { setStatus((error as Error).message); throw error; });
-  };
-
+  async function loadSchedules() {
+    try {
+      const data = await fetchSchedules(getToken());
+      setSchedules(data.filter((entry) => entry.facility === RIO_FACILITY));
+    } catch (error) {
+      setStatus((error as Error).message);
+      throw error;
+    }
+  }
 
   useEffect(() => {
+    let cancelled = false;
     setRole(getRole());
     const token = getToken();
-    Promise.all([fetchMds(token), fetchFacilities(token)])
-      .then(([mds, facilities]) => {
-        const mdLookup: Record<number, string> = {};
-        mds.forEach((md) => {
-          mdLookup[md.id] = mdSchedulingName(md.name);
-        });
-        setMdMap(mdLookup);
+    Promise.all([fetchMds(token), fetchFacilities(token), fetchSchedules(token)])
+      .then(([mds, facilities, entries]) => {
+        if (cancelled) return;
+        setMdMap(Object.fromEntries(mds.map(md => [md.id, mdSchedulingName(md.name)])));
         setInactiveMdIds(mds.filter(md => md.active === false).map(md => md.id));
-        const rioFacility = facilities.find((item) => item.site_name === RIO_FACILITY);
-        setRioFacilityId(rioFacility?.id ?? null);
+        setRioFacilityId(facilities.find(item => item.site_name === RIO_FACILITY)?.id ?? null);
+        setSchedules(entries.filter(entry => entry.facility === RIO_FACILITY));
       })
-      .then(() => loadSchedules())
-      .catch((error) => setStatus((error as Error).message))
-      .finally(() => setLoading(false));
+      .catch(error => { if (!cancelled) setStatus((error as Error).message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -137,9 +123,7 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
 
   const hydratedSchedules = useMemo(
     () =>
-      schedules
-        .filter((entry) => entry.facility === RIO_FACILITY)
-        .map((entry) => {
+      schedules.map((entry) => {
           const firstId = entry.callAssignments?.first_call_md_id ?? null;
           const secondId = entry.callAssignments?.second_call_md_id ?? null;
           return {
@@ -240,7 +224,14 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
   const monthRows = schedules.filter(entry => entry.date.startsWith(`${year}-${String(month).padStart(2,"0")}-`));
   const firstCount = monthRows.filter(entry => entry.callAssignments?.first_call_md_id || entry.callAssignments?.first_call_guest_name).length;
   const secondCount = monthRows.filter(entry => entry.callAssignments?.second_call_md_id || entry.callAssignments?.second_call_guest_name).length;
-  const assignedDays = monthRows.filter(entry => entry.callAssignments?.first_call_md_id || entry.callAssignments?.first_call_guest_name || entry.callAssignments?.second_call_md_id || entry.callAssignments?.second_call_guest_name).length;
+  const hasSavedCall = ({ callAssignments: calls }: ScheduleEntry) => Boolean(
+    calls?.first_call_md_id || calls?.first_call_guest_name ||
+    calls?.second_call_md_id || calls?.second_call_guest_name
+  );
+  const assignedDays = monthRows.filter(hasSavedCall).length;
+  const latestSavedDate = assignedDays === 0
+    ? schedules.reduce((latest, entry) => hasSavedCall(entry) && entry.date > latest ? entry.date : latest, "")
+    : "";
   const savedFirst = daySchedules[0]?.callAssignments?.first_call_md_id ?? null;
   const savedSecond = daySchedules[0]?.callAssignments?.second_call_md_id ?? null;
   const savedFirstGuest = daySchedules[0]?.callAssignments?.first_call_guest_name ?? null;
@@ -308,12 +299,22 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
   }
   useEffect(() => { onNavigationLockChange?.(dirty || saving || loading || generating || isGeneratingYear); }, [dirty, saving, loading, generating, isGeneratingYear, onNavigationLockChange]);
   return <div className="schedule-workspace">
-    <header className="schedule-heading"><div><p className="eyebrow">{RIO_FACILITY}</p><h1>{monthLabel}</h1><p className="schedule-intro">Build it your way. Save a little, come back anytime.</p></div>
+    <header className="schedule-heading"><div><p className="eyebrow">{RIO_FACILITY}</p><h1>{monthLabel}</h1></div>
      <div className="schedule-heading-actions"><label className="month-picker"><span className="sr-only">Schedule month</span><input aria-label="Schedule month" type="month" min="2000-01" max="2100-12" disabled={saving||loading} value={`${year}-${String(month).padStart(2,"0")}`} onChange={e=>{if(e.target.value)chooseDate(`${e.target.value}-01`);}}/></label>
       {role==="admin"&&<button className="primary-button" disabled={loading||saving} onClick={()=>{if(resumeDate)chooseDate(resumeDate);else goToUnfinishedDay();}}>Resume scheduling</button>}
      </div>
     </header>
     <div className="schedule-body">
+     {!loading && latestSavedDate && (
+       <div className="saved-schedule-note">
+         <p>No calls saved for {monthLabel}.</p>
+         <button className="secondary-button" disabled={saving || generating || isGeneratingYear} onClick={() => {
+           if (chooseDate(latestSavedDate)) setView("month");
+         }}>
+           Open latest saved schedule <span aria-hidden="true">↗</span>
+         </button>
+       </div>
+     )}
      <div className="schedule-toolbar">
       <div className="call-focus" role="group" aria-label="Calendar call focus">{([['all','Both calls'],['first','1st calls'],['second','2nd calls']] as const).map(([value,label])=><button key={value} aria-pressed={focus===value} onClick={()=>setFocus(value)}>{label}</button>)}</div>
       <div className="schedule-toolbar-actions"><button className="secondary-button" onClick={()=>{const panel=document.getElementById('call-totals') as HTMLDetailsElement|null;if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary')?.focus();}}}>Call totals</button>

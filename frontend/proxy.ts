@@ -4,7 +4,7 @@ const PROTECTED_PATHS = ["/"];
 const PUBLIC_PATHS = ["/login", "/welcome"];
 const ADMIN_PATHS = ["/admin"];
 
-export async function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isStaticAsset =
     pathname.startsWith("/_next") ||
