@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app import crud, models, schemas
@@ -7,7 +7,9 @@ from app.core.ai import request_schedule_suggestions
 from app.core.audit import log_ai_suggestion_event
 from app.core.config import settings
 from app.core.deps import get_current_admin, get_db, get_current_user
+from app.models.schedule import ScheduleTimeOff
 from app.scheduling.engine import WeeklyLimits, generate_monthly_schedule
+from app.scheduling.rio_review import NEIGHBOR_DAYS, review_rio_calls
 from app.scheduling.rules import (
     ScheduleRuleset,
     apply_suggestion_changes,
@@ -458,6 +460,45 @@ def create_schedule(
 @router.get("/", response_model=list[schemas.ScheduleOut])
 def list_schedules(db: Session = Depends(get_db), _user=Depends(get_current_user)):
     return db.query(models.Schedule).filter_by(owner_id=_user.id).all()
+
+
+@router.get("/call-review", response_model=schemas.ScheduleValidationResponse)
+def review_call_schedule(
+    response: Response,
+    facility_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    facility = db.get(models.Facility, facility_id)
+    if not facility or facility.site_name != "Rio Grande Regional Hospital":
+        raise HTTPException(400, "Select the Rio Grande call schedule.")
+
+    response.headers["Cache-Control"] = "private, no-store"
+    month_start, month_end = _month_bounds(year, month)
+    schedules = (
+        db.query(models.Schedule)
+        .filter_by(facility_id=facility_id, owner_id=user.id)
+        .filter(models.Schedule.date.between(month_start - NEIGHBOR_DAYS, month_end + NEIGHBOR_DAYS))
+        .order_by(models.Schedule.date)
+        .all()
+    )
+    time_off = (
+        db.query(ScheduleTimeOff)
+        .filter_by(facility_id=facility_id, owner_id=user.id)
+        .filter(ScheduleTimeOff.start_date <= month_end, ScheduleTimeOff.end_date >= month_start)
+        .all()
+    )
+    violations = review_rio_calls(
+        schedules,
+        db.query(models.MD).all(),
+        time_off,
+        month_start=month_start,
+        month_end=month_end,
+        ruleset=_build_ruleset(),
+    )
+    return schemas.ScheduleValidationResponse(ok=not violations, violations=_serialize_violations(violations))
 
 
 @router.get("/{schedule_id}", response_model=schemas.ScheduleOut)
