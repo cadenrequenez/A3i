@@ -1,6 +1,7 @@
 import "./workforce.css";
 import "./globals.css";
 import "./workspace.css";
+import "./coverage.css";
 import "./schedule-exports.css";
 import type { ReactNode } from "react";
 import AppHeader from "../components/AppHeader";

@@ -1,0 +1,81 @@
+.workspace-shell .coverage-report {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: clamp(18px, 3vw, 36px);
+}
+
+.coverage-report-heading,
+.coverage-panel-heading,
+.coverage-report-controls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.coverage-report-heading h1 { margin: 0; }
+.coverage-report-heading p,
+.coverage-panel-heading p,
+.coverage-scope-note { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.coverage-report-heading p { margin-top: 6px; }
+.coverage-report-controls { justify-content: flex-start; margin: 18px 0; }
+.coverage-report-controls label,
+.coverage-report-table-head label { display: grid; gap: 5px; font-size: 13px; font-weight: 650; min-width: 0; }
+.coverage-report select { min-height: 42px; min-width: 0; max-width: 100%; }
+.coverage-report-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; margin-block: 16px; }
+.coverage-report-card,
+.coverage-report-table-wrap,
+.call-rule-review { background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.coverage-report-card { display: grid; align-content: start; gap: 5px; padding: 14px; min-width: 0; }
+.coverage-report-card > span { color: var(--muted); font-size: 13px; font-weight: 650; }
+.coverage-report-card strong { color: var(--ink); font-size: 20px; line-height: 1.25; }
+.coverage-report-card small, .coverage-report-table small { color: var(--muted); font-size: 12px; }
+.coverage-report-table-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.coverage-report-table-head h2 { color: var(--ink); font-weight: 700; font-size: 17px; }
+.coverage-report-footnote, .coverage-report-empty { color: var(--muted); font-size: 13px; line-height: 1.55; margin-top: 8px; }
+.coverage-report-table-wrap { overflow: auto; margin-block: 16px; }
+.coverage-report-table-wrap:focus-visible { outline: 2px solid #245884; outline-offset: 2px; }
+.coverage-report-table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 13px; }
+.coverage-report-table :is(th, td) { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+.coverage-report-table thead th { background: #f7f9fd; color: var(--muted); }
+.coverage-report-table tbody tr:last-child :is(td, th) { border-bottom: 0; }
+.coverage-report-table small { display: block; margin-top: 4px; }
+.coverage-report-gap { color: #77470a; }
+.scenario-select select { text-overflow: ellipsis; }
+
+.coverage-report-status {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  background: #edf1f7;
+  color: #354e6a;
+  font-size: 11px;
+  font-weight: 650;
+}
+.coverage-report-status[data-tone="danger"] { color: #882c29; background: #fbe8e6; }
+.coverage-report-status[data-tone="warning"] { color: #77470a; background: #fff0d5; }
+.coverage-report-status[data-tone="ok"] { color: #1c604b; background: #e4f3ec; }
+.coverage-error { color: #882c29; font-size: 13px; }
+.call-rule-review { margin: 12px 0 18px; padding: 16px; }
+.coverage-panel-heading { align-items: center; }
+.coverage-panel-heading h2 { color: var(--ink); font-weight: 700; font-size: 17px; }
+.coverage-review-summary { margin-top: 12px; color: var(--ink); font-size: 13px; font-weight: 650; }
+.coverage-findings { max-height: 370px; overflow: auto; margin-top: 10px; padding-right: 5px; }
+.coverage-findings > li { padding: 9px 0; border-top: 1px solid var(--line); }
+.coverage-finding-date { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.coverage-finding-date .secondary-button { min-height: 38px; padding: 5px 10px; }
+.coverage-findings li li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
+.coverage-findings small { display: block; color: var(--muted); }
+.coverage-scope-note { margin-top: 10px; }
+
+@media (max-width: 420px) {
+  .coverage-report-heading, .coverage-report-controls { align-items: stretch; }
+  .coverage-report-controls label { flex: 1 1 125px; min-width: 0; }
+}
+@media print {
+  .call-rule-review, .coverage-scenario { display: none; }
+}

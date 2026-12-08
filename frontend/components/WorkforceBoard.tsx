@@ -7,6 +7,7 @@ import type { Facility, ScheduleEntry } from "../lib/types";
 import {
   emptyWorkforceDay,
   normalizeWorkforceDay,
+  validateWorkforceMonth,
   workforceDate,
   workforceRequest,
   type WorkforceDay,
@@ -20,6 +21,9 @@ import {
 import { WorkforceSaveQueue } from "../lib/workforceSaveQueue";
 import { workforceSiteName as shortSite } from "../lib/workforceWorkbook";
 import WorkforceExport from "./WorkforceExport";
+import WorkforceMonthReview from "./WorkforceMonthReview";
+import { reviewWorkforceMonth } from "../lib/workforceMonthReview";
+import { compareWorkforceAssignments } from "../lib/workforceHistoryDiff";
 const chosen = (e: WorkforceEntry) => !!(e.guest ? e.name.trim() : e.key);
 const clean = (p: WorkforcePayload) => ({
   ...p,
@@ -64,12 +68,15 @@ export default function WorkforceBoard({
     [saving, setSaving] = useState(false),
     [navigating, setNavigating] = useState(false),
     [error, setError] = useState(""),
+    [monthReviewError, setMonthReviewError] = useState(""),
     [notice, setNotice] = useState("");
   const [section, setSection] = useState(""),
     [view, setView] = useState<"week" | "month" | "day">("week"),
     [exportOpen, setExportOpen] = useState(false),
+    [focusReviewDay, setFocusReviewDay] = useState<number | null>(null),
     [copyDate, setCopyDate] = useState(""),
-    [history, setHistory] = useState<WorkforceHistory[] | null>(null),
+    [history, setHistory] = useState<{ key: string; versions?: WorkforceHistory[]; error?: string } | null>(null),
+    [historyOpen, setHistoryOpen] = useState(false),
     [historyPreview, setHistoryPreview] = useState<WorkforceHistory | null>(
       null,
     );
@@ -77,7 +84,8 @@ export default function WorkforceBoard({
     dataRef = useRef(data),
     requestId = useRef(0),
     undo = useRef<WorkforcePayload[]>([]),
-    dragIndex = useRef<number | null>(null);
+    dragIndex = useRef<number | null>(null),
+    dayHeading = useRef<HTMLHeadingElement | null>(null);
   const date = workforceDate(year, month, day),
     count = new Date(year, month, 0).getDate(),
     canEdit = getRole() === "admin",
@@ -177,6 +185,7 @@ export default function WorkforceBoard({
     const id = ++requestId.current;
     setLoading(true);
     setError("");
+    setMonthReviewError("");
     try {
       const [f, s, result] = await Promise.all([
         fetchFacilities(getToken()),
@@ -313,11 +322,37 @@ export default function WorkforceBoard({
       setNavigating(false);
     }
   }
-  function navigate(d: number) {
+  useEffect(() => {
+    if (focusReviewDay === day && view === "day") dayHeading.current?.focus();
+  }, [day, focusReviewDay, view]);
+  function navigate(d: number, focusDay = false) {
     void savedAction(() => {
       if (dataRef.current) {
         showDay(d, dataRef.current);
         setView("day");
+        setFocusReviewDay(focusDay ? d : null);
+      }
+    });
+  }
+  function markMonthReady() {
+    if (!canEdit) return;
+    void savedAction(async () => {
+      const saved = dataRef.current;
+      if (!saved || queue.dirty || !reviewWorkforceMonth(saved).canMarkReady) return;
+      setMonthReviewError("");
+      try {
+        const result = await workforceRequest<WorkforceMonth>(
+          `month/${saved.year}/${saved.month}/status`,
+          getToken(),
+          { status: "ready", expected_revision: saved.revision },
+        );
+        validateWorkforceMonth(result);
+        const current = dataRef.current;
+        if (current?.year !== saved.year || current.month !== saved.month || current.revision > result.revision) return;
+        dataRef.current = result;
+        setData(result);
+      } catch (error) {
+        setMonthReviewError(error instanceof Error ? error.message : "The month could not be marked ready.");
       }
     });
   }
@@ -341,6 +376,25 @@ export default function WorkforceBoard({
     .filter(({ e }) => visible(e));
   const crnaRows = shown.filter(({ e }) => e.kind === "crna");
   const currentSaved = data?.days.find((d) => d.date === date);
+  const historyKey = `${date}/${currentSaved?.revision ?? 0}`;
+  const currentHistory = history?.key === historyKey ? history : null;
+  useEffect(() => {
+    if (!historyOpen || view !== "day" || loading) return;
+    let active = true;
+    workforceRequest<WorkforceHistory[]>(`day/${date}/history`, getToken())
+      .then((versions) => {
+        if (!active) return;
+        setHistory({ key: historyKey, versions });
+      })
+      .catch(() => {
+        if (!active) return;
+        setHistory({ key: historyKey, error: "Previous versions could not be loaded. Close and reopen this section to retry." });
+      });
+    return () => { active = false; };
+  }, [date, historyKey, historyOpen, view, loading]);
+  const historyChanges = historyPreview
+    ? compareWorkforceAssignments(normalizeWorkforceDay(historyPreview.payload), clean(draft), sites)
+    : [];
   function source(e: WorkforceEntry) {
     return e.kind === "md"
       ? e.status === "off" || e.status === "post_call"
@@ -561,7 +615,7 @@ export default function WorkforceBoard({
           →
         </button>
         <span>
-          {done}/{count} days marked Done · Private draft
+          {done}/{count} days marked Done
         </span>
         <div role="group" aria-label="Workforce view">
           {(["week", "month", "day"] as const).map((v) => (
@@ -613,6 +667,17 @@ export default function WorkforceBoard({
         settings &&
         data && (
           <>
+            <WorkforceMonthReview
+              key={`${data.year}-${data.month}`}
+              month={data}
+              canEdit={canEdit}
+              busy={navigating || saving}
+              unsaved={dirty}
+              error={monthReviewError}
+              onOpenDay={(day) => navigate(day, true)}
+              onMarkReady={markMonthReady}
+              onReload={() => void savedAction(() => load())}
+            />
             {view !== "day" ? (
               <>
                 <div className="wd-overview-toolbar">
@@ -689,7 +754,7 @@ export default function WorkforceBoard({
                         ? "Rio pool · Relief order"
                         : `${selected ? shortSite(selected) : "Site"} · Day sheet`}
                     </p>
-                    <h2>
+                    <h2 ref={dayHeading} tabIndex={-1}>
                       {new Date(year, month - 1, day).toLocaleDateString(
                         "en-US",
                         { weekday: "long", month: "long", day: "numeric" },
@@ -1290,39 +1355,43 @@ export default function WorkforceBoard({
                     </p>
                   </details>
                 ) : null}
-                <details className="wd-history">
-                  <summary
-                    onClick={() => {
-                      if (!history)
-                        void workforceRequest<WorkforceHistory[]>(
-                          `day/${date}/history`,
-                          getToken(),
-                        )
-                          .then(setHistory)
-                          .catch((e) => setError(e.message));
-                    }}
-                  >
-                    Previous saved versions
-                  </summary>
-                  {history?.map((h) => (
-                    <button
-                      key={h.revision}
-                      onClick={() => setHistoryPreview(h)}
-                    >
-                      Preview v{h.revision} ·{" "}
-                      {new Date(h.created_at).toLocaleString()}
+                <details
+                  className="wd-history"
+                  onToggle={(event) => setHistoryOpen(event.currentTarget.open)}
+                >
+                  <summary>Previous saved versions</summary>
+                  {currentHistory?.error && <p role="alert">{currentHistory.error}</p>}
+                  {currentHistory === null && <p role="status">Loading previous versions…</p>}
+                  {currentHistory?.versions?.length === 0 && <p>No earlier versions are available for this day.</p>}
+                  {currentHistory?.versions?.map((h) => (
+                    <button key={h.revision} type="button" onClick={() => setHistoryPreview(h)}>
+                      Preview v{h.revision} · {new Date(h.created_at).toLocaleString()}
                     </button>
                   ))}
                   {historyPreview && (
-                    <div>
-                      <p>
-                        Version {historyPreview.revision}:{" "}
-                        {historyPreview.payload.entries?.length || 0} entries.
-                        Applying restores the whole day across sites.
-                      </p>
+                    <div aria-label="Previous version preview" role="region">
+                      <p className="font-semibold">Version {historyPreview.revision} compared with {dirty ? "your current edits" : "the current saved day"}</p>
+                      {historyChanges.length ? (
+                        <dl className="space-y-2">
+                          {historyChanges.map((change) => (
+                            <div key={change.key} className="rounded-lg border border-slate-200 bg-white p-2 [overflow-wrap:anywhere]">
+                              <dt className="text-sm font-semibold">{change.name} · {change.kind.toUpperCase()}</dt>
+                              <dd className="text-xs">
+                                <strong>Version {historyPreview.revision}:</strong> {change.previous.join("; ") || "Unassigned"}<br />
+                                <strong>Current:</strong> {change.current.join("; ") || "Unassigned"}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      ) : (
+                        <p>No clinician role or facility assignments differ.</p>
+                      )}
+                      <p>Applying the version restores the whole day across sites, including notes and staffing settings. Review the day again after restoring.</p>
                       <button
-                        disabled={!canEdit}
+                        type="button"
+                        disabled={!canEdit || saving || navigating}
                         onClick={() => {
+                          if (dirty && !window.confirm("Replace your current unsaved edits with this version?")) return;
                           change(normalizeWorkforceDay(historyPreview.payload));
                           setHistoryPreview(null);
                         }}

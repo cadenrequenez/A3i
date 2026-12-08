@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Calendar, { type CallFocus } from "./Calendar";
 import TimeOffPanel from "./TimeOffPanel";
 import ScheduleExport from "./ScheduleExport";
+import CallRuleReview from "./CallRuleReview";
 import type { AIFixSuggestion, ScheduleEntry } from "../lib/types";
 import {
   fetchFacilities,
@@ -48,6 +49,7 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
   const [year, setYear] = useState(Number(todayIso.slice(0, 4)));
   const [monthAction, setMonthAction] = useState<"blank" | "restore" | null>(null);
   const [backupAvailable, setBackupAvailable] = useState(false);
+  const [showRuleReview, setShowRuleReview] = useState(false);
   const [monthChanging, setMonthChanging] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -317,7 +319,7 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
      )}
      <div className="schedule-toolbar">
       <div className="call-focus" role="group" aria-label="Calendar call focus">{([['all','Both calls'],['first','1st calls'],['second','2nd calls']] as const).map(([value,label])=><button key={value} aria-pressed={focus===value} onClick={()=>setFocus(value)}>{label}</button>)}</div>
-      <div className="schedule-toolbar-actions"><button className="secondary-button" onClick={()=>{const panel=document.getElementById('call-totals') as HTMLDetailsElement|null;if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary')?.focus();}}}>Call totals</button>
+      <div className="schedule-toolbar-actions"><button type="button" className="secondary-button" aria-expanded={showRuleReview} aria-controls="rio-rule-review" disabled={!rioFacilityId || loading} onClick={() => setShowRuleReview(open => !open)}>Review call rules</button><button className="secondary-button" onClick={()=>{const panel=document.getElementById('call-totals') as HTMLDetailsElement|null;if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary')?.focus();}}}>Call totals</button>
        <details className="export-menu"><summary>Export calendar <span aria-hidden="true">↓</span></summary><div><ScheduleExport year={year} month={month} facility={RIO_FACILITY} schedules={hydratedSchedules} offForDate={offForDate} disabled={timeOff===null||loading||saving||generating||isGeneratingYear||dirty}/></div></details>
        {role==="admin"&&<button className="secondary-button" disabled={loading||saving||generating||isGeneratingYear||dirty||backupAvailable} onClick={()=>setMonthAction("blank")}>{monthChanging?"Updating month…":"Start blank month"}</button>}
        {role==="admin"&&backupAvailable&&<button className="secondary-button" disabled={loading||saving||generating||isGeneratingYear||dirty} onClick={()=>setMonthAction("restore")}>Restore previous version</button>}
@@ -329,6 +331,27 @@ export default function ScheduleBoard({accountKey,onNavigationLockChange}:{accou
        <p>{monthAction==="blank"?`Start ${monthLabel} blank? Your current call assignments will be kept as a previous version you can restore.`:`Restore the previous version of ${monthLabel}? Your current work will be kept so you can switch back.`}</p>
        <div className="flex gap-2 mt-3"><button className="primary-button" disabled={saving||dirty} onClick={()=>changeMonth(monthAction)}>{monthAction==="blank"?"Keep a copy and start blank":"Restore and keep current version"}</button><button className="secondary-button" disabled={saving} onClick={()=>setMonthAction(null)}>Cancel</button></div>
      </section>}
+     <div id="rio-rule-review" hidden={!showRuleReview}>
+       {showRuleReview && rioFacilityId && (
+         <CallRuleReview
+           key={`${rioFacilityId}-${year}-${month}`}
+           facilityId={rioFacilityId}
+           year={year}
+           month={month}
+           monthLabel={monthLabel}
+           savedSchedules={schedules}
+           savedTimeOff={timeOff}
+           disabled={loading || saving || generating || isGeneratingYear}
+           dirty={dirty}
+           onOpenDate={date => {
+             if (chooseDate(date)) {
+               setView("day");
+               requestAnimationFrame(() => document.getElementById("schedule-date")?.focus());
+             }
+           }}
+         />
+       )}
+     </div>
      {status && <p role="status" className="status-message">{status}</p>}
      {loading && <p role="status" className="status-message">Loading your saved schedule…</p>}
      <div className={`schedule-layout ${view==="day"?"day-view":""}`}>

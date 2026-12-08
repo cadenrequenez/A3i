@@ -14,9 +14,10 @@ const WorkforceBoard = dynamic(() => import("../components/WorkforceBoard"), { l
 const TeamRoster = dynamic(() => import("../components/TeamRoster"), { loading: SectionLoading });
 const SitesList = dynamic(() => import("../components/SitesList"), { loading: SectionLoading });
 const AnalyticsPanel = dynamic(() => import("../components/AnalyticsPanel"), { loading: SectionLoading });
+const CoverageReport = dynamic(() => import("../components/CoverageReport"), { loading: SectionLoading });
 const FeedbackPanel = dynamic(() => import("../components/FeedbackPanel"), { loading: SectionLoading });
 
-const TABS = ["Schedule", "Workforce", "Staff", "Sites", "Analytics", "Requests"] as const;
+const TABS = ["Schedule", "Workforce", "Coverage", "Staff", "Sites", "Analytics", "Requests"] as const;
 type WorkspaceTab = (typeof TABS)[number];
 const icons = [
   "M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Z",
@@ -38,7 +39,7 @@ export default function DashboardPage() {
   }, []);
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
-    activateTab(section === "requests" ? "Requests" : "Schedule");
+    activateTab(section === "requests" ? "Requests" : section === "coverage" ? "Coverage" : "Schedule");
   }, [activateTab]);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profilePending, setProfilePending] = useState(true);
@@ -182,6 +183,7 @@ export default function DashboardPage() {
             )}
           </div>
         )}
+        {activeTab === "Coverage" && <CoverageReport />}
         {activeTab === "Requests" && <FeedbackPanel />}
         {(activeTab === "Staff" || activeTab === "Sites" || activeTab === "Analytics") && (
           <div className="workspace-section">
