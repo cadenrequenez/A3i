@@ -14,9 +14,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isReady, setIsReady] = useState(false);
   const [slowLoginHint, setSlowLoginHint] = useState(false);
 
   useEffect(() => {
+    setIsReady(true);
     if (new URLSearchParams(window.location.search).get("session") === "expired") setError("Your session has expired. Please sign in again.");
     if (new URLSearchParams(window.location.search).get("session") === "changed") setError("Your account changed in another tab. Sign in here to continue with the correct calendar.");
     const controller = new AbortController();
@@ -76,7 +78,7 @@ export default function LoginPage() {
   return (
     <EntryShell page="signin">
       <main id="entry-content" className={styles.loginCenter}>
-      <form onSubmit={handleSubmit} className={styles.form} aria-busy={isSubmitting} aria-labelledby="signin-title">
+      <form method="post" onSubmit={handleSubmit} className={styles.form} aria-busy={isSubmitting} aria-labelledby="signin-title">
         <p className={styles.eyebrow}>Your workspace</p>
         <h1 id="signin-title">Sign in to A3i</h1>
         <p className={styles.formIntro}>Welcome to your team&apos;s workspace.</p>
@@ -117,7 +119,7 @@ export default function LoginPage() {
         )}
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={!isReady || isSubmitting}
           className={`${styles.primary} ${styles.submit}`}
         >
           {isSubmitting ? "Signing in…" : <>Sign in<EntryArrow /></>}
